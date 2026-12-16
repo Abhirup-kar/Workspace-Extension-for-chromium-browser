@@ -17,7 +17,7 @@ test('production uses MV3 and only the expected extension permissions', () => {
   assert.equal(manifest.version, pkg.version)
   assert.equal(manifest.background.type, 'module')
   assert.deepEqual(new Set(manifest.permissions), new Set([
-    'tabs', 'tabGroups', 'storage', 'sidePanel', 'bookmarks', 'contextMenus', 'alarms',
+    'tabs', 'tabGroups', 'storage', 'sidePanel', 'contextMenus', 'favicon',
   ]))
   for (const key of ['host_permissions', 'optional_host_permissions', 'content_scripts', 'web_accessible_resources']) {
     assert.deepEqual(manifest[key] ?? [], [], key)
@@ -61,4 +61,20 @@ test('the four workspace commands include the requested switcher keys', () => {
     default: 'Ctrl+Shift+K',
     mac: 'Command+Shift+K',
   })
+})
+
+test('the extension ships its local font and notices, without test fixtures', async () => {
+  const html = (await asset(manifest.action.default_popup)).toString()
+  const css = (await asset(html.match(/href="([^"]+\.css)"/)[1])).toString()
+  const font = css.match(/url\(["']?([^)"']+\.woff2)["']?\)/)[1]
+  assert.equal((await asset(font)).toString('ascii',0,4),'wOF2')
+  assert.match((await asset('Inter-OFL.txt')).toString(),/SIL OPEN FONT LICENSE/)
+  assert.match((await asset('THIRD-PARTY-NOTICES.txt')).toString(),/Lucide/)
+  assert.equal(manifest.incognito, 'not_allowed')
+  assert.ok(manifest.description.length <= 132)
+  const {readdir} = await import('node:fs/promises')
+  for (const name of await readdir(dist,{recursive:true})) {
+    assert.doesNotMatch(name,/browser-double|\.test\.|node_modules/)
+    if (name.endsWith('.js')) assert.doesNotMatch((await asset(name)).toString(),/extension\.test|learn\.test/)
+  }
 })

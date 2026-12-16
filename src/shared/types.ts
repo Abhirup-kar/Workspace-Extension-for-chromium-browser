@@ -84,6 +84,7 @@ export interface Workspace extends TabLayout {
   readonly name: string
   readonly color: WorkspaceColor
   readonly icon: string
+  readonly favorite?: boolean
   readonly description?: string
   readonly createdAt: TimestampMs
   readonly updatedAt: TimestampMs
