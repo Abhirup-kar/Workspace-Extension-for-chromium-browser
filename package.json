@@ -1,6 +1,6 @@
 {
   "name": "workspaces-extension",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -10,10 +10,12 @@
     "dev": "vite",
     "typecheck": "tsc --noEmit",
     "build": "npm run typecheck && vite build",
-    "test": "npm run build && node --test tests/build.test.mjs",
-    "test:browser": "npm run build && node --test tests/browser.test.mjs"
+    "test": "npm run build && node --test tests/build.test.mjs tests/worker.test.mjs",
+    "test:browser": "npm run build && node --test tests/browser.test.mjs",
+    "test:surfaces": "npm run build && node --test tests/surface.test.mjs"
   },
   "dependencies": {
+    "@fontsource-variable/inter": "5.3.2",
     "lucide-react": "1.91.0",
     "react": "18.3.1",
     "react-dom": "18.3.1"

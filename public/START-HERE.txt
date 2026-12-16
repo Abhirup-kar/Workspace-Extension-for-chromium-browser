@@ -1,0 +1,31 @@
+WORKSPACES 1.0.0    |    CHROMIUM DESKTOP
+
+Install
+1. Extract this ZIP to a permanent folder. Keep the folder after installing.
+2. In Chrome, open chrome://extensions and turn on Developer mode.
+3. Choose Load unpacked. Select the folder containing this file and manifest.json.
+4. Pin Workspaces in your toolbar. Open it and choose Create workspace.
+
+Already using an unpacked copy of the original project?
+Keep the same profile, extension ID and installation path. Back up the old folder.
+Copy the extracted extension files into the existing unpacked extension folder
+(usually dist), then click Reload on its extension card. Do not uninstall it.
+A separate installation may have a different ID and separate workspace data.
+
+Start with This window to track existing web tabs. New window starts fresh.
+Select a workspace to switch to it. Select the arrow beside its name to see tabs.
+Use the panel icon to keep Workspaces open while you browse.
+
+Suggested shortcuts on Windows and Linux
+Ctrl + Shift + K    Search and switch
+Alt  + Shift + K    Create a workspace
+Alt  + Shift + M    Move the current web tab
+Alt  + Shift + S    Open or toggle the side panel
+
+Remap conflicts at chrome://extensions/shortcuts. Other Chromium browsers may
+reserve keys or have different side panel support.
+
+Only normal HTTP and HTTPS pages are saved. Workspaces share your browser's
+sign-in state. Restored pages load from URLs. Save drafts before closing a window
+or using Free memory. Use Options > Backups & shortcuts to export a private JSON
+copy of your workspaces. Browsing data stays in this profile unless you export it.

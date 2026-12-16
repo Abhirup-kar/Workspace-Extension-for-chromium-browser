@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Workspaces",
-  "version": "0.1.0",
-  "description": "Save and reopen groups of tabs in named workspace windows.",
+  "version": "1.0.0",
+  "description": "Organize tabs in color-coded windows. Search, switch and move tabs, then reopen saved workspaces with their groups and pins.",
   "minimum_chrome_version": "116",
   "icons": {
     "16": "icons/16.png",
@@ -35,9 +35,8 @@
     "tabGroups",
     "storage",
     "sidePanel",
-    "bookmarks",
     "contextMenus",
-    "alarms"
+    "favicon"
   ],
   "commands": {
     "open-switcher": {
@@ -48,15 +47,21 @@
       "description": "Open the workspace switcher"
     },
     "create-workspace": {
-      "suggested_key": { "default": "Alt+Shift+K" },
+      "suggested_key": {
+        "default": "Alt+Shift+K"
+      },
       "description": "Create a workspace from this window"
     },
     "move-tab": {
-      "suggested_key": { "default": "Alt+Shift+M" },
+      "suggested_key": {
+        "default": "Alt+Shift+M"
+      },
       "description": "Move the current tab to another workspace"
     },
     "toggle-side-panel": {
-      "suggested_key": { "default": "Alt+Shift+S" },
+      "suggested_key": {
+        "default": "Alt+Shift+S"
+      },
       "description": "Toggle the Workspaces side panel"
     }
   },
