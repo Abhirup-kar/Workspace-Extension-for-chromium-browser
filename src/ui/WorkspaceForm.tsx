@@ -19,6 +19,7 @@ interface FormProps {
 
 export function WorkspaceForm({ workspace, windowId, current, defaultMode, count, src, submit, cancel }: FormProps) {
   const [name, setName] = useState(workspace?.name ?? '')
+  const [description, setDescription] = useState(workspace?.description ?? '')
   const [color, setColor] = useState(workspace?.color ?? WORKSPACE_COLORS.indigo)
   const [icon, setIcon] = useState(workspace?.icon ?? 'folder')
   const [mode, setMode] = useState(defaultMode)
@@ -30,16 +31,23 @@ export function WorkspaceForm({ workspace, windowId, current, defaultMode, count
     <form className="stack" onSubmit={event => {
       event.preventDefault()
       if (!name.trim()) return
-      if (src) return submit({ type: 'separate', src, name, color, icon })
+      const note = description.trim()
+      const extra = note ? { description: note } : {}
+      if (src) return submit({ type: 'separate', src, name, color, icon, ...extra })
       submit(workspace
-        ? { type: 'edit', id: workspace.id, name, color, icon }
-        : { type: 'create', windowId, mode: selectedMode, name, color, icon })
+        ? { type: 'edit', id: workspace.id, name, color, icon, ...extra }
+        : { type: 'create', windowId, mode: selectedMode, name, color, icon, ...extra })
     }}>
       <label>
         <span className="field-label">Workspace name</span>
         <span className="name-field"><Mark item={{ color, icon }} />
           <input type="text" autoFocus placeholder="e.g. Research" value={name} maxLength={64}
             required onChange={event => setName(event.target.value)} /></span>
+      </label>
+      <label>
+        <span className="field-label">Description <span className="optional">Optional</span></span>
+        <input type="text" placeholder="Short note (e.g. exam dates, repo)" value={description}
+          maxLength={140} onChange={event => setDescription(event.target.value)} />
       </label>
       <fieldset style={hue(color)}>
         <legend className="field-label">Icon</legend>

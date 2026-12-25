@@ -36,7 +36,8 @@
     "storage",
     "sidePanel",
     "contextMenus",
-    "favicon"
+    "favicon",
+    "alarms"
   ],
   "commands": {
     "open-switcher": {
@@ -63,6 +64,9 @@
         "default": "Alt+Shift+S"
       },
       "description": "Toggle the Workspaces side panel"
+    },
+    "switch-previous": {
+      "description": "Switch to the previous workspace"
     }
   },
   "incognito": "not_allowed"

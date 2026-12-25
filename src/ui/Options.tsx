@@ -63,9 +63,36 @@ export function Options({ settings, action, full, workspaces, lastDeleted }: Opt
           <option value="dark">Dark</option>
         </select>
       </label>
+      <label>
+        <span className="field-label">Auto-sleep idle tabs</span>
+        <select value={settings.discardAfterMinutes ?? ''} onChange={e =>
+          save({ ...settings, discardAfterMinutes: e.target.value ? Number(e.target.value) : null })}>
+          <option value="">Off</option>
+          <option value="15">After 15 minutes</option>
+          <option value="30">After 30 minutes</option>
+          <option value="60">After 1 hour</option>
+          <option value="120">After 2 hours</option>
+          <option value="240">After 4 hours</option>
+        </select>
+        <small>Active, pinned and audible tabs stay awake.</small>
+      </label>
+      <label>
+        <span className="field-label">Reopening workspaces</span>
+        <select value={settings.lazyRestore ? 'lazy' : 'eager'} onChange={e =>
+          save({ ...settings, lazyRestore: e.target.value === 'lazy' })}>
+          <option value="eager">Load all tabs immediately</option>
+          <option value="lazy">Put background tabs to sleep after opening</option>
+        </select>
+      </label>
       <div className="options-footer">
         <small>Changes save automatically.</small>
-        <button className="text-button" onClick={() => save(DEFAULT_SETTINGS)}>Reset defaults</button>
+        <button className="text-button" onClick={() => save({
+          windowMode: DEFAULT_SETTINGS.windowMode,
+          sortBy: DEFAULT_SETTINGS.sortBy,
+          theme: DEFAULT_SETTINGS.theme,
+          discardAfterMinutes: DEFAULT_SETTINGS.discardAfterMinutes,
+          lazyRestore: false,
+        })}>Reset defaults</button>
       </div>
       {lastDeleted && <button className="secondary" onClick={() => action({ type: 'undo', id: lastDeleted.id })}>
         <Undo2 size={15} /><span className="clip">Restore “{lastDeleted.name}”</span></button>}
@@ -95,7 +122,7 @@ export function Options({ settings, action, full, workspaces, lastDeleted }: Opt
         </section>
         <section className="setting-section">
           <h3><Keyboard size={17} /> Keyboard shortcuts</h3>
-          <p>Set switch, create, move and side panel shortcuts in your browser. Inside the switcher, press / to search, then use ↑ ↓ and Enter.</p>
+          <p>Set switch, create, move, side panel and previous workspace shortcuts in your browser. Inside the switcher, press / to search, ↑ ↓ and Enter to open, or Alt + 1–9 to jump to a workspace. Drag tabs in an open workspace to reorder them.</p>
           <button className="text-button" onClick={() => chrome.tabs.create({ url: 'chrome://extensions/shortcuts' })}>
             Manage shortcuts <ArrowUpRight size={14} /></button>
         </section>

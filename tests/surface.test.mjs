@@ -7,7 +7,7 @@ import { installBrowser } from './browser-double.mjs'
 
 async function launch(t, view, width, height) {
   const browser = await chromium.launch({
-    ...(process.env.HEADLESS_SHELL ? {executablePath:process.env.HEADLESS_SHELL, args:['--single-process','--no-zygote','--disable-gpu']} : {}),
+    ...(process.env.HEADLESS_SHELL ? {executablePath:process.env.HEADLESS_SHELL, args:['--single-process','--no-zygote','--disable-gpu']} : {channel:'chromium'}),
     headless:true,
   })
   t.after(()=> browser.close())
@@ -75,7 +75,8 @@ test('popup creation, keyboard search, color, favorites, undo, moving, and memor
   await p.keyboard.press('ArrowDown')
   await p.keyboard.press('Enter')
   await p.getByRole('button',{name:'Go to Flow simulation'}).waitFor()
-  await p.waitForFunction(async ()=>(await chrome.tabs.get(13)).active)
+  await p.waitForFunction(async () => (await chrome.tabs.query({ windowId: 1 })).some(t => t.url === 'https://courses.test/fluids' && t.discarded === false))
+  await p.waitForFunction(async () => (await chrome.tabs.query({ windowId: 1 })).some(t => t.url === 'https://lab.test/flow' && t.active))
   await p.keyboard.press('Escape')
   await button(p,'Free memory').click()
   await button(p,'Sleep tabs').click()
@@ -90,7 +91,7 @@ test('popup creation, keyboard search, color, favorites, undo, moving, and memor
   await button(p,'Move Flow simulation').click()
   await shot(p,'move')
   await p.locator('.destinations button').filter({hasText:'Personal'}).click()
-  await p.waitForFunction(async ()=>(await chrome.tabs.get(13)).windowId!==1)
+  await p.waitForFunction(async () => !(await chrome.tabs.query({ windowId: 1 })).some(t => t.url === 'https://lab.test/flow'))
   await button(p,'Options').click()
   await p.getByLabel('Appearance').selectOption('dark')
   await p.locator('html.dark').waitFor()
@@ -156,4 +157,31 @@ test('move shortcut, new workspace flow, explicit relinking and long lists',asyn
   assert.ok(await p.locator('.list-body').evaluate(el=>el.scrollHeight>el.clientHeight))
   await p.getByLabel('Search workspaces and tabs').fill('Test space 3')
   assert.equal(await p.locator('.workspace-row').count(),1)
+})
+
+test('description, saved links, snapshots, archive, copy and move without opening', async t => {
+  const p = await launch(t, 'popup', 390, 600)
+  await message(p, { ...record('Coursework'), description: 'Semester notes' })
+  await message(p, { ...record('Later'), mode: 'dedicated' })
+  await p.getByText('Semester notes').waitFor()
+  await button(p, 'Manage Coursework').click()
+  await button(p, 'Snapshot').click()
+  await p.getByText('Snapshot saved.').waitFor()
+  await p.getByLabel('Link title').fill('Syllabus')
+  await p.getByLabel('Link URL').fill('https://docs.test/syllabus')
+  await button(p, 'Add').click()
+  await p.getByText('Link saved.').waitFor()
+  await shot(p, 'manage')
+  await button(p, 'Archive').click()
+  await p.getByText('Archived (1)').waitFor()
+  await p.getByRole('button', { name: 'Archived (1)' }).click()
+  await button(p, 'Open Coursework').waitFor()
+  await p.evaluate(async () => {
+    const later = (await chrome.storage.session.get(null))
+    const binding = Object.values(later).find(x => x?.windowId && x.windowId !== 1)
+    if (binding) await chrome.windows.remove(binding.windowId)
+  })
+  await button(p, 'Move current tab').click()
+  await button(p, 'Save to Later without opening').click()
+  await p.getByText('Moved to Later.').waitFor()
 })

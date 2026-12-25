@@ -26,8 +26,10 @@ const button = (page, name) => page.getByRole('button', { name, exact: true })
 test('Chromium registers the worker and commands and renders both native surfaces offline', async (t) => {
   const { worker, driver } = await launch(t)
   const commands = await worker.evaluate(() => chrome.commands.getAll())
-  for (const name of Object.keys(manifest.commands)) {
-    assert.ok(commands.find((command) => command.name === name)?.shortcut, name)
+  for (const [name, config] of Object.entries(manifest.commands)) {
+    const registered = commands.find((command) => command.name === name)
+    assert.ok(registered, name)
+    if (config.suggested_key) assert.ok(registered.shortcut, name)
   }
 
   // Drive Chrome from a temporary extension tab. A native popup is not a Playwright tab.
@@ -82,6 +84,32 @@ test('create, auto-save, edit, unlink, reopen and delete a workspace without clo
   await button(driver, 'Focus Project').waitFor()
   await driver.evaluate((url) => chrome.tabs.create({ url, active: false }), urls[2])
   await driver.getByText('3 tabs', { exact: false }).waitFor()
+  await driver.waitForFunction(async (windowId) => {
+    const [tab] = (await chrome.tabs.query({ windowId })).filter((t) => (t.pendingUrl || t.url).endsWith('/three'))
+    return tab && tab.status === 'complete' &&
+      await chrome.action.getBadgeText({ tabId: tab.id }) === 'PR' &&
+      await chrome.action.getTitle({ tabId: tab.id }) === 'Workspaces · Project'
+  }, original)
+  await driver.evaluate(async (windowId) => {
+    const [tab] = (await chrome.tabs.query({ windowId })).filter((t) => (t.pendingUrl || t.url).endsWith('/three'))
+    await chrome.tabs.update(tab.id, { url: 'https://work.test/four' })
+  }, original)
+  await driver.waitForFunction(async (windowId) => {
+    const [tab] = (await chrome.tabs.query({ windowId })).filter((t) => (t.pendingUrl || t.url).endsWith('/four'))
+    return tab && tab.status === 'complete' &&
+      await chrome.action.getBadgeText({ tabId: tab.id }) === 'PR' &&
+      await chrome.action.getTitle({ tabId: tab.id }) === 'Workspaces · Project'
+  }, original)
+  await driver.evaluate(async ({ windowId, url }) => {
+    const [tab] = (await chrome.tabs.query({ windowId })).filter((t) => (t.pendingUrl || t.url).endsWith('/four'))
+    await chrome.tabs.update(tab.id, { url })
+  }, { windowId: original, url: urls[2] })
+  await driver.waitForFunction(async (windowId) => {
+    const [tab] = (await chrome.tabs.query({ windowId })).filter((t) => (t.pendingUrl || t.url).endsWith('/three'))
+    return tab && tab.status === 'complete' &&
+      await chrome.action.getBadgeText({ tabId: tab.id }) === 'PR' &&
+      await chrome.action.getTitle({ tabId: tab.id }) === 'Workspaces · Project'
+  }, original)
   await button(driver, 'Manage Project').click()
   assert.equal(await driver.getByLabel('teal', { exact: true }).isChecked(), true)
   await driver.getByLabel('Workspace name').fill('Renamed')
@@ -96,7 +124,8 @@ test('create, auto-save, edit, unlink, reopen and delete a workspace without clo
       .filter((tab) => (tab.pendingUrl || tab.url).startsWith('https://'))
       .map((tab) => ({ url: tab.pendingUrl || tab.url, pinned: tab.pinned, groupId: tab.groupId })), windowId)
   }
-  const restored = await driver.evaluate(async () => Object.values(await chrome.storage.session.get(null))[0].windowId)
+  const restored = await driver.evaluate(async () =>
+    Object.entries(await chrome.storage.session.get(null)).find(([key]) => key.startsWith('window:'))[1].windowId)
   assert.notEqual(restored, original)
   const tabs = await windowTabs(restored)
   assert.deepEqual(tabs.map((tab) => tab.url), urls)
@@ -154,4 +183,38 @@ test('options persist across Chrome settings, the panel and popup, and affect ne
   const synced = await driver.evaluate(() => chrome.storage.sync.get(null))
   assert.deepEqual(Object.keys(synced), ['settings'])
   assert.equal(synced.settings.windowMode, 'current')
+})
+
+test('lazy restore discards background tabs while preserving URLs and tab bindings in Chromium', async (t) => {
+  const { context, driver } = await launch(t)
+  await context.route('https://lazy.test/**', (route) => route.fulfill({ body: '<title>Lazy page</title>' }))
+  await button(driver, 'Options').click()
+  await driver.getByLabel('Reopening workspaces').selectOption('lazy')
+  await button(driver, 'Back to workspaces').click()
+
+  const urls = ['https://lazy.test/one', 'https://lazy.test/two', 'https://lazy.test/three']
+  await driver.evaluate(async (urls) => {
+    const { id: windowId } = await chrome.windows.getCurrent()
+    await chrome.tabs.create({ windowId, url: urls[0], active: false })
+    await chrome.tabs.create({ windowId, url: urls[1], active: false })
+    const active = await chrome.tabs.create({ windowId, url: urls[2], active: true })
+    await chrome.tabs.update(active.id, { active: true })
+  }, urls)
+
+  await button(driver, 'Create workspace').click()
+  await driver.getByLabel('Workspace name').fill('Lazy')
+  await button(driver, 'Create workspace').click()
+  await button(driver, 'Focus Lazy').waitFor()
+  await button(driver, 'Manage Lazy').click()
+  await button(driver, 'Unlink window').click()
+  await button(driver, 'Open Lazy').click()
+  await button(driver, 'Focus Lazy').waitFor()
+
+  await driver.waitForFunction(async () => {
+    const entry = Object.entries(await chrome.storage.session.get(null)).find(([key]) => key.startsWith('window:'))
+    if (!entry) return false
+    const tabs = await chrome.tabs.query({ windowId: entry[1].windowId })
+    const discarded = tabs.filter((tab) => tab.discarded && tab.url.startsWith('https://lazy.test/'))
+    return tabs.length === 3 && discarded.length === 2 && tabs.every((tab) => tab.id in entry[1].tabUidsById)
+  })
 })

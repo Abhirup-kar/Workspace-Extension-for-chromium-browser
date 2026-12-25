@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { installBrowser } from './browser-double.mjs'
 import { setTimeout as delay } from 'node:timers/promises'
 
-const { api, windows, groups, badges, makeWindow } = installBrowser()
+const { api, windows, groups, badges, alarms, makeWindow } = installBrowser()
 await import('../dist/service-worker-loader.js')
 const send = api.runtime.sendMessage
 const ok = async a => {
@@ -74,7 +74,7 @@ test('sleep skips pinned, active, audible, internal, and credential-bearing page
   await ok(create('Personal'))
   second = (await records())[1].workspace.id
   assert.equal(await ok({type:'sleep', id:second}),'Put 1 tab to sleep.')
-  assert.deepEqual(windows.get(1).tabs.filter(x=>x.discarded).map(t=>t.id),[13])
+  assert.deepEqual(windows.get(1).tabs.filter(x=>x.discarded).map(t=>t.url),['https://lab.test/flow'])
   const uid = (await workspace(second)).tabs[0].uid
   await ok({type:'pin',id:second,uid})
   assert.equal((await workspace(second)).tabs[0].pinned,false)
@@ -126,7 +126,7 @@ test('shortcut toggles side panel and preferences keep page data local', async (
     await delay(1)
     assert.equal(api.sidePanel.visible,visible)
   }
-  await ok({type:'settings',preferences:{theme:'dark',sortBy:'name',windowMode:'current',url:'https://secret.test'}})
+  await ok({type:'settings',preferences:{theme:'dark',sortBy:'name',windowMode:'current',discardAfterMinutes:null,lazyRestore:false,url:'https://secret.test'}})
   assert.doesNotMatch(JSON.stringify(await api.storage.sync.get(null)),/secret|https/)
 })
 
@@ -150,4 +150,115 @@ test('one-tab workspace can move into a new workspace without closing a source w
   assert.equal((await send({type:'relink', id:last.id,windowId:another.id})).ok,false)
   await ok({type:'relink', id:last.id,windowId:tab.windowId})
   assert.equal((await bindings()).find(b=>b.workspaceId===last.id).windowId,tab.windowId)
+})
+
+test('snapshots, archive, descriptions, bookmarks, dedupe, moveSaved, closeTab, reorder, alarms, and backups', async () => {
+  await ok({type:'edit', id:first, name:'Study', color:'#0D9488', icon:'book', description:'Fall courses'})
+  assert.equal((await workspace(first)).description, 'Fall courses')
+
+  // Save snapshot, add a bookmark, then archive without closing tabs
+  assert.equal(await ok({type:'snapshot', id:first}), 'Snapshot saved.')
+  assert.equal((await workspace(first)).snapshots.length, 1)
+  assert.equal(await ok({type:'addBookmark', id:first, title:'Syllabus', url:'https://learn.test/syllabus'}), 'Link saved.')
+  assert.equal((await send({type:'addBookmark', id:first, title:'Dup', url:'https://learn.test/syllabus'})).ok, false)
+  assert.equal(await ok({type:'addBookmark', id:first, title:'Docs', url:'https://docs.test/'}), 'Link saved.')
+  const [b1, b2] = (await workspace(first)).bookmarks
+  await ok({type:'reorderBookmark', id:first, uid:b2.uid, targetUid:b1.uid})
+  assert.deepEqual((await workspace(first)).bookmarks.map(b => b.title), ['Docs', 'Syllabus'])
+  await ok({type:'removeBookmark', id:first, uid:b1.uid})
+  assert.equal((await workspace(first)).bookmarks.length, 1)
+
+  // Archive closes binding cleanly and refuses auto-recovery
+  assert.equal(await ok({type:'archive', id:first}), 'Workspace archived.')
+  assert.ok((await workspace(first)).archivedAt !== null)
+  await ok({type:'recover'})
+  assert.equal((await bindings()).some(b => b.workspaceId === first), false)
+
+  // Save a live tab into a closed workspace without opening it
+  const sourceWin = makeWindow(400, [
+    {url:'https://keep.test/1', title:'Keep 1'},
+    {url:'https://keep.test/2', title:'Keep 2'},
+    {url:'https://keep.test/1', title:'Keep 1 dup'},
+  ])
+  await ok(create('Lab', sourceWin.id))
+  const labId = (await records()).find(r => r.workspace.name === 'Lab').workspace.id
+  await ok({type:'unarchive', id:first})
+  const tabToSave = sourceWin.tabs[1]
+  const beforeWins = windows.size
+  assert.equal(await ok({type:'moveSaved', id:first, closeSource:true, tabId:tabToSave.id, windowId:sourceWin.id, url:tabToSave.url, title:tabToSave.title}), 'Moved to Study.')
+  assert.equal(windows.size, beforeWins)
+  assert.equal((await workspace(first)).tabs.some(t => t.url === 'https://keep.test/2'), true)
+  assert.equal(sourceWin.tabs.length, 2)
+
+  // Dedupe live window
+  assert.equal(await ok({type:'dedupe', id:labId}), 'Removed 1 duplicate tab.')
+  assert.equal(sourceWin.tabs.length, 1)
+
+  // Restore snapshot on closed workspace (brings back original layout before moveSaved)
+  const snapAt = (await workspace(first)).snapshots[0].capturedAt
+  assert.equal(await ok({type:'restoreSnapshot', id:first, capturedAt:snapAt}), 'Snapshot restored.')
+  assert.equal((await workspace(first)).tabs.some(t => t.url === 'https://keep.test/2'), false)
+  assert.ok((await workspace(first)).snapshots.length >= 2)
+  assert.equal(await ok({type:'deleteSnapshot', id:first, capturedAt:snapAt}), 'Snapshot deleted.')
+
+  // Reorder and close tab in a live window
+  const tA = await api.tabs.create({windowId:sourceWin.id, url:'https://order.test/a', title:'A'})
+  const tB = await api.tabs.create({windowId:sourceWin.id, url:'https://order.test/b', title:'B'})
+  await delay(180)
+  const labTabs = (await workspace(labId)).tabs
+  const uA = labTabs.find(t => t.url === 'https://order.test/a').uid
+  const uB = labTabs.find(t => t.url === 'https://order.test/b').uid
+  await ok({type:'reorderTab', id:labId, uid:uB, targetUid:uA})
+  const reordered = (await workspace(labId)).tabs
+  assert.ok(reordered.findIndex(t => t.uid === uB) < reordered.findIndex(t => t.uid === uA))
+  await ok({type:'closeTab', id:labId, uid:uA})
+  assert.equal(sourceWin.tabs.some(t => t.id === tA.id), false)
+  assert.equal(sourceWin.tabs.some(t => t.id === tB.id), true)
+
+  // Timed auto-sleep alarm configuration
+  await ok({type:'settings', preferences:{theme:'system', sortBy:'updated', windowMode:'current', discardAfterMinutes:15, lazyRestore:true}})
+  assert.ok(alarms.has('auto-sleep'))
+  await ok({type:'settings', preferences:{theme:'system', sortBy:'updated', windowMode:'current', discardAfterMinutes:null, lazyRestore:false}})
+  assert.equal(alarms.has('auto-sleep'), false)
+
+  // Switch previous workspace
+  await ok({type:'open', id:labId})
+  await ok({type:'open', id:first})
+  await ok({type:'switchPrevious'})
+  const firstBinding = (await bindings()).find(b => b.workspaceId === first)
+  assert.ok(firstBinding)
+
+  // Import preserves description, bookmarks, snapshots and archivedAt
+  const w = await workspace(first)
+  const exported = {
+    format: 'workspaces-v1',
+    workspaces: [{
+      name: w.name,
+      description: w.description,
+      color: w.color,
+      icon: w.icon,
+      favorite: !!w.favorite,
+      archivedAt: 1700000000000,
+      groups: w.tabGroups.map(({ title, color, collapsed }) => ({ title, color, collapsed })),
+      active: w.tabs.findIndex(t => t.uid === w.activeTabUid),
+      tabs: w.tabs.map(({ url, title, pinned, groupId }) => ({
+        url, title, pinned, group: w.tabGroups.findIndex(g => g.uid === groupId),
+      })),
+      bookmarks: w.bookmarks.map(({ title, url }) => ({ title, url })),
+      snapshots: w.snapshots.map(s => ({
+        capturedAt: s.capturedAt,
+        groups: s.tabGroups.map(({ title, color, collapsed }) => ({ title, color, collapsed })),
+        active: s.tabs.findIndex(t => t.uid === s.activeTabUid),
+        tabs: s.tabs.map(({ url, title, pinned, groupId }) => ({
+          url, title, pinned, group: s.tabGroups.findIndex(g => g.uid === groupId),
+        })),
+      })),
+    }],
+  }
+  assert.equal(await ok({type:'import', data:exported}), 'Imported 1 workspace.')
+  const imported = (await records()).find(r => r.workspace.name === 'Study (2)').workspace
+  assert.equal(imported.description, 'Fall courses')
+  assert.equal(imported.archivedAt, 1700000000000)
+  assert.equal(imported.bookmarks[0].url, 'https://docs.test/')
+  assert.equal(imported.snapshots.length, exported.workspaces[0].snapshots.length)
 })

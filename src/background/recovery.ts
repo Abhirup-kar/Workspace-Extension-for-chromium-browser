@@ -10,7 +10,7 @@ function fingerprint(tabs: { url: string; pinned: boolean }[]) {
 
 export function matches(records: WorkspaceRecord[], windows: chrome.windows.Window[], bindings: WindowBinding[]) {
   const result: { workspace: Workspace; binding: WindowBinding }[] = []
-  const candidates = records.filter(r => r.wasOpen &&
+  const candidates = records.filter(r => r.wasOpen && r.workspace.archivedAt === null &&
     !bindings.some(b => b.workspaceId === r.workspace.id))
     .map(({ workspace }) => ({ workspace, key: fingerprint([...workspace.tabs]) }))
   const available = windows.filter(w => w.id !== undefined && !w.incognito && w.type === 'normal' &&

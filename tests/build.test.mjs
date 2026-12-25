@@ -17,7 +17,7 @@ test('production uses MV3 and only the expected extension permissions', () => {
   assert.equal(manifest.version, pkg.version)
   assert.equal(manifest.background.type, 'module')
   assert.deepEqual(new Set(manifest.permissions), new Set([
-    'tabs', 'tabGroups', 'storage', 'sidePanel', 'contextMenus', 'favicon',
+    'tabs', 'tabGroups', 'storage', 'sidePanel', 'contextMenus', 'favicon', 'alarms',
   ]))
   for (const key of ['host_permissions', 'optional_host_permissions', 'content_scripts', 'web_accessible_resources']) {
     assert.deepEqual(manifest[key] ?? [], [], key)
@@ -55,7 +55,7 @@ test('all declared icons are PNGs with their advertised dimensions', async () =>
 
 test('the four workspace commands include the requested switcher keys', () => {
   assert.deepEqual(Object.keys(manifest.commands).sort(), [
-    'create-workspace', 'move-tab', 'open-switcher', 'toggle-side-panel',
+    'create-workspace', 'move-tab', 'open-switcher', 'switch-previous', 'toggle-side-panel',
   ])
   assert.deepEqual(manifest.commands['open-switcher'].suggested_key, {
     default: 'Ctrl+Shift+K',

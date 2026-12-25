@@ -115,6 +115,7 @@ export interface WorkspaceSettings {
   readonly sortBy: 'updated' | 'name'
   readonly theme: 'system' | 'light' | 'dark'
   readonly discardAfterMinutes: number | null
+  readonly lazyRestore?: boolean
   readonly showBookmarksBar: boolean
 }
 

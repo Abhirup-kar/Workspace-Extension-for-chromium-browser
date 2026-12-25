@@ -19,13 +19,14 @@ Load **dist/**. The root manifest points to uncompiled source files. Vite + CRXJ
 
 ## Daily use
 
-1. Select **Create workspace**. Give it a name, icon and color. **This window** follows the web tabs already open. **New window** starts blank. One workspace owns each linked window.
-2. Select a name to focus an existing window or reopen its web tabs. The chevron shows individual tabs. A search covers names, URLs, titles and tab group names. Selecting a result in a closed workspace restores its layout and focuses that tab.
-3. Select the move icon on a live tab, use the page context menu, or open the move shortcut. Choose an existing destination or **New workspace**. Moving a live tab transfers it to the destination window and takes it out of its source group. Moving the only tab leaves a blank source window.
-4. Select **…** to rename, recolor, change the icon or star a favorite. The current workspace is first, followed by favorites, then the remaining workspaces in your preferred order. The toolbar badge uses the first two characters of the workspace name.
-5. **Unlink window** stops saving and keeps the window open. **Delete workspace** asks for confirmation and leaves the tabs open. The last deletion can be undone in **Options** until the next deletion or the end of the browser session.
-6. **Free memory** asks the browser to discard eligible loaded background tabs. Save unfinished work first. Active, pinned, audible, loading and non-discardable tabs are skipped. Selecting a sleeping tab reloads it. The browser can decline a discard.
-7. **Options → Backups & shortcuts** opens the full settings page. Export to a private JSON file. Import creates new entries and appends numbers to duplicate names. It opens no pages. Imports are limited to 8 MiB and 1,000 workspaces, subject to available local storage.
+1. Select **Create workspace**. Give it a name, optional description, icon and color. **This window** follows the web tabs already open. **New window** starts blank. One workspace owns each linked window.
+2. Select a name to focus an existing window or reopen its web tabs. The chevron shows individual tabs and saved links. A search covers names, descriptions, URLs, titles, tab group names and saved links. Selecting a result in a closed workspace restores its layout and focuses that tab; use the open icon on a saved tab row to open just that URL in the current window.
+3. Select the move icon on a live tab, use the page context menu, or open the move shortcut. Choose an existing destination or **New workspace**. Moving opens the destination window and leaves the source group. For a closed destination, select the bookmark icon to save the tab without opening its window (optionally closing the source tab). Moving the only tab leaves a blank source window.
+4. Drag tabs inside an open workspace to reorder them (within pinned or unpinned groups), or click **×** to close a live tab. Use **Duplicates** when duplicate URLs are detected to remove extras.
+5. Select **…** to rename, edit the description, recolor, change the icon, star a favorite, copy URLs or Markdown, save/restore layout snapshots (up to 10, also captured automatically before tabs are removed), or manage saved links.
+6. **Unlink window** stops saving and keeps the window open. **Archive** hides a workspace under **Archived** without deleting its tabs. **Delete workspace** asks for confirmation and leaves the tabs open. The last deletion can be undone in **Options** until the next deletion or the end of the browser session.
+7. **Free memory** asks the browser to discard eligible loaded background tabs. Save unfinished work first. Active, pinned, audible, loading and non-discardable tabs are skipped. Selecting a sleeping tab reloads it. You can also enable timed **Auto-sleep idle tabs** and **lazy restore** (putting background tabs to sleep after reopening) in **Options**.
+8. **Options → Backups & shortcuts** opens the full settings page. Export to a private JSON file (includes descriptions, archive state, saved links and snapshots while remaining compatible with `workspaces-v1`). Import creates new entries and appends numbers to duplicate names. It opens no pages. Imports are limited to 8 MiB and 1,000 workspaces, subject to available local storage.
 
 ## Shortcuts
 
@@ -35,8 +36,9 @@ Load **dist/**. The root manifest points to uncompiled source files. Vite + CRXJ
 | Create | Alt + Shift + K | Option + Shift + K |
 | Move current tab | Alt + Shift + M | Option + Shift + M |
 | Side panel | Alt + Shift + S | Option + Shift + S |
+| Previous workspace | Unassigned | Unassigned |
 
-Use `chrome://extensions/shortcuts` to set unassigned shortcuts. In the switcher, press **/** to search, **↑** or **↓** to select a result and **Enter** to open it. **Esc** clears the search or goes back when the browser passes the key through.
+Use `chrome://extensions/shortcuts` to set unassigned shortcuts (including **Switch to the previous workspace**). In the switcher, press **/** to search, **↑** or **↓** to select a result, **Enter** to open it, and **Alt + 1–9** to jump directly to an active workspace. **Esc** clears the search or goes back when the browser passes the key through.
 
 ## Saving and recovery
 
@@ -57,6 +59,7 @@ Tab data stays in `chrome.storage.local` under the original version 1 workspace 
 | sidePanel | Keep the switcher open beside a page |
 | contextMenus | Offer a move command on web pages |
 | favicon | Render site icons using the browser's favicon endpoint |
+| alarms | Run periodic checks for timed auto-sleep of idle background tabs |
 
 The production manifest has no host permissions, injected content scripts, or access to bookmarks. The build includes Inter and open-source dependencies. See the notices in **public/** or the extracted extension.
 

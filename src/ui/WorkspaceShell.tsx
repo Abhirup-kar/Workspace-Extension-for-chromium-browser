@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  ArrowLeft, ArrowRight, Check, FolderInput, Link2, Link2Off, Moon, PanelRightOpen, Plus, Search, Settings2, Star, Trash2, X,
+  Archive, ArchiveRestore, ArrowLeft, ArrowRight, Bookmark, BookmarkPlus, Check, Copy,
+  ExternalLink, FolderInput, History, Link2, Link2Off, Moon, PanelRightOpen, Plus,
+  RotateCcw, Search, Settings2, Star, Trash2, X,
 } from 'lucide-react'
-import type { Workspace, WorkspaceId } from '../shared/types'
+import type { BookmarkUid, Workspace, WorkspaceId } from '../shared/types'
 import {
-  readBindings, readSettings, readWorkspaces, sameLayout, tabCount, webUrl, type ActionResult, type TabSource, type WorkspaceAction,
+  duplicateTabs, flatBookmarks, formatTabsText, readBindings, readSettings, readWorkspaces, sameLayout,
+  tabCount, webUrl, type ActionResult, type TabSource, type WorkspaceAction,
 } from '../shared/workspaces'
 import { IconButton, Mark } from './Elements'
 import { Options } from './Options'
 import { WorkspaceForm } from './WorkspaceForm'
-import { EmptyList, WorkspaceList } from './WorkspaceList'
+import { EmptyList, Favicon, WorkspaceList } from './WorkspaceList'
 import './styles.css'
 
 type Surface = 'popup' | 'panel' | 'options'
@@ -38,12 +41,21 @@ async function readState(moveId?: number) {
       ? [{ tabId: t.id, url, title: t.title || url, windowId, pinned: t.pinned }] : []
   })
   const source = eligible.find(t => t.tabId === (moveId ?? tabs?.find(t => t.active)?.id))
-  workspaces.sort((a, b) => Number(b === current) - Number(a === current) ||
+  workspaces.sort((a, b) => Number(a.archivedAt !== null) - Number(b.archivedAt !== null) ||
+    Number(b === current) - Number(a === current) ||
     Number(!!b.favorite) - Number(!!a.favorite) || (settings.sortBy === 'name'
       ? a.name.localeCompare(b.name, undefined, { numeric: true }) : b.updatedAt - a.updatedAt))
-  const relinkable = new Set(workspaces.filter(w => !current && !bindings.has(w.id) && sameLayout(w.tabs, eligible)).map(w => w.id))
+  const relinkable = new Set(workspaces.filter(w => !current && !bindings.has(w.id) && w.archivedAt === null && sameLayout(w.tabs, eligible)).map(w => w.id))
   return { workspaces, settings, bindings, current, windowId, source, count: eligible.length, relinkable,
     lastDeleted: deleted.lastDeleted as Workspace | undefined }
+}
+
+function formatTime(ms: number) {
+  try {
+    return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(ms)
+  } catch {
+    return new Date(ms).toLocaleString()
+  }
 }
 
 export function WorkspaceShell({ surface }: { surface: Surface }) {
@@ -58,13 +70,18 @@ export function WorkspaceShell({ surface }: { surface: Surface }) {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState<{ text: string; undo?: WorkspaceId }>()
   const [busy, setBusy] = useState(false)
+  const [closeAfterSave, setCloseAfterSave] = useState(true)
+  const [linkTitle, setLinkTitle] = useState('')
+  const [linkUrl, setLinkUrl] = useState('')
+  const [dragLinkUid, setDragLinkUid] = useState<BookmarkUid>()
   const revision = useRef(0)
   const surfaceWindow = useRef<number>()
   const launchedId = useRef(location.hash.startsWith('#move-') ? Number(location.hash.slice(6)) : undefined)
   const selected = 'id' in screen ? state?.workspaces.find(item => item.id === screen.id) : undefined
   const page = 'id' in screen && !selected ? 'list' : screen.page
   const moving = screen.page === 'move' ? screen.src ?? state?.source : undefined
-  const destinations = state?.workspaces.filter(w => state.bindings.get(w.id)?.windowId !== moving?.windowId) ?? []
+  const destinations = state?.workspaces.filter(w =>
+    w.archivedAt === null && state.bindings.get(w.id)?.windowId !== moving?.windowId) ?? []
   const refresh = useCallback(async () => {
     const request = ++revision.current
     try {
@@ -125,13 +142,49 @@ export function WorkspaceShell({ surface }: { surface: Surface }) {
   function navigate(to: Screen) {
     setError('')
     setNotice(undefined)
+    setLinkTitle('')
+    setLinkUrl('')
     setScreen(to)
     if (to.page === 'list') { setQuery(''); launchedId.current = undefined }
   }
   const home = () => navigate({ page: 'list' })
+
+  const run = useCallback(async (action: WorkspaceAction) => {
+    if (busy) return false
+    setBusy(true)
+    setError('')
+    try {
+      const message = await send(action)
+      await refresh()
+      const stay = ['settings', 'import', 'favorite', 'pin', 'undo', 'closeTab', 'reorderTab',
+        'dedupe', 'snapshot', 'restoreSnapshot', 'deleteSnapshot', 'addBookmark', 'removeBookmark', 'reorderBookmark']
+      if (!stay.includes(action.type)) home()
+      if (action.type === 'delete') setNotice({ text: 'Workspace deleted', undo: action.id })
+      else if (message) setNotice({ text: message })
+      if (surface === 'popup' && (action.type === 'open' || action.type === 'openTabUrl' ||
+        action.type === 'move' || action.type === 'separate' || action.type === 'switchPrevious') &&
+        !await chrome.tabs.getCurrent()) {
+        window.close()
+      }
+      return true
+    } catch (err) {
+      setError((err as Error).message)
+      return false
+    } finally {
+      setBusy(false)
+    }
+  }, [busy, refresh, surface])
+
   useEffect(() => {
     function keyboard(e: KeyboardEvent) {
-      if (e.altKey || e.metaKey || e.ctrlKey || e.isComposing) return
+      if (e.isComposing) return
+      if (page === 'list' && e.altKey && !e.ctrlKey && !e.metaKey && /^[1-9]$/.test(e.key) && state) {
+        const activeList = state.workspaces.filter(w => w.archivedAt === null)
+        const target = activeList[Number(e.key) - 1]
+        if (target) { e.preventDefault(); void run({ type: 'open', id: target.id }) }
+        return
+      }
+      if (e.altKey || e.metaKey || e.ctrlKey) return
       const input = document.querySelector<HTMLInputElement>('.search input')
       if (e.key === 'Escape' && ((input && query) || (page !== 'list' && surface !== 'options'))) {
         e.preventDefault()
@@ -151,27 +204,21 @@ export function WorkspaceShell({ surface }: { surface: Surface }) {
     }
     document.addEventListener('keydown', keyboard)
     return () => document.removeEventListener('keydown', keyboard)
-  }, [page, query, surface])
+  }, [page, query, run, state, surface])
 
-  async function run(action: WorkspaceAction) {
-    if (busy) return
-    setBusy(true)
-    setError('')
+  async function copyTabs(workspace: Workspace, format: 'urls' | 'markdown') {
+    if (!workspace.tabs.length) { setError('This workspace has no saved tabs to copy.'); return }
     try {
-      const message = await send(action)
-      await refresh()
-      if (!['settings', 'import', 'favorite', 'pin', 'undo'].includes(action.type)) home()
-      if (action.type === 'delete') setNotice({ text: 'Workspace deleted', undo: action.id })
-      else if (message) setNotice({ text: message })
-      if (surface === 'popup' && (action.type === 'open' || action.type === 'move' || action.type === 'separate') && !await chrome.tabs.getCurrent()) {
-        window.close()
-      }
-    } catch (err) {
-      setError((err as Error).message)
-    } finally {
-      setBusy(false)
+      await navigator.clipboard.writeText(formatTabsText(workspace, format))
+      setError('')
+      setNotice({ text: `Copied ${tabCount(workspace.tabs.length)} as ${format === 'urls' ? 'URLs' : 'Markdown'}.` })
+    } catch {
+      setError('Could not access the clipboard.')
     }
   }
+
+  const selectedLinks = selected ? flatBookmarks(selected.bookmarks) : []
+  const selectedDupes = selected ? duplicateTabs(selected.tabs, selected.activeTabUid).length : 0
 
   return (
     <main className={surface} aria-busy={busy}>
@@ -212,7 +259,7 @@ export function WorkspaceShell({ surface }: { surface: Surface }) {
           <div className="list-body">
             {state.workspaces.length === 0 ? <EmptyList count={state.count} /> :
               <WorkspaceList items={state.workspaces} current={state.current} bindings={state.bindings}
-                search={query} panel={surface === 'panel'} action={run}
+                windowId={state.windowId} search={query} panel={surface === 'panel'} action={run}
                 edit={item => navigate({ page: 'edit', id: item.id })}
                 move={src => navigate({ page: 'move', src })}
                 sleep={item => navigate({ page: 'sleep', id: item.id })} />}
@@ -221,7 +268,7 @@ export function WorkspaceShell({ surface }: { surface: Surface }) {
             <button className="primary grow" onClick={() => navigate({ page: 'create' })}>
               <Plus size={17} /> Create workspace
             </button>
-            {!!state.source && state.workspaces.length > 0 &&
+            {!!state.source && state.workspaces.some(w => w.archivedAt === null) &&
               <IconButton label="Move current tab" onClick={() => state.source && navigate({ page: 'move', src: state.source })}>
                 <FolderInput size={18} /></IconButton>}
           </footer>
@@ -230,21 +277,103 @@ export function WorkspaceShell({ surface }: { surface: Surface }) {
           <WorkspaceForm key={selected?.id ?? 'new'} workspace={selected} count={state.count}
             windowId={state.windowId} current={state.current} defaultMode={state.settings.windowMode}
             src={screen.page === 'separate' ? screen.src : undefined} submit={run} cancel={home} />
-          {selected && <div className="management">
-            {state.relinkable.has(selected.id) &&
-              <button className="text-button" title="Resume automatic saving for this matching window"
-                onClick={() => run({ type: 'relink', id: selected.id, windowId: state.windowId })}>
-                <Link2 size={15} /> Link this window
-              </button>}
-            {state.bindings.has(selected.id) &&
-              <button className="text-button" title="Stop saving changes and leave the window open"
-                onClick={() => run({ type: 'unlink', id: selected.id })}>
-                <Link2Off size={15} /> Unlink window
-              </button>}
-            <button className="text-button danger" onClick={() => navigate({ page: 'delete', id: selected.id })}>
-              <Trash2 size={15} /> Delete workspace
-            </button>
-          </div>}
+          {selected && <>
+            <div className="tool-strip">
+              <button type="button" className="tool-chip" disabled={!selected.tabs.length}
+                onClick={() => void copyTabs(selected, 'urls')}><Copy size={13} />Copy URLs</button>
+              <button type="button" className="tool-chip" disabled={!selected.tabs.length}
+                onClick={() => void copyTabs(selected, 'markdown')}><Copy size={13} />Markdown</button>
+              <button type="button" className="tool-chip" disabled={!selected.tabs.length}
+                onClick={() => run({ type: 'snapshot', id: selected.id })}><History size={13} />Snapshot</button>
+              {selectedDupes > 0 && <button type="button" className="tool-chip"
+                onClick={() => run({ type: 'dedupe', id: selected.id })}>
+                <Trash2 size={13} />Dedupe ({selectedDupes})</button>}
+            </div>
+            <section className="detail-section">
+              <div className="detail-head">
+                <h3><Bookmark size={14} /> Saved links</h3>
+                {state.source && !selectedLinks.some(b => b.url === state.source!.url) &&
+                  <button type="button" className="text-button"
+                    onClick={() => run({ type: 'addBookmark', id: selected.id, title: state.source!.title, url: state.source!.url })}>
+                    <BookmarkPlus size={13} /> Add current tab</button>}
+              </div>
+              <form className="link-form" onSubmit={e => {
+                e.preventDefault()
+                if (!linkUrl.trim()) return
+                void run({ type: 'addBookmark', id: selected.id, title: linkTitle, url: linkUrl.trim() })
+                  .then(ok => { if (ok) { setLinkTitle(''); setLinkUrl('') } })
+              }}>
+                <input type="text" aria-label="Link title" placeholder="Title (optional)"
+                  maxLength={120} value={linkTitle} onChange={e => setLinkTitle(e.target.value)} />
+                <input type="url" aria-label="Link URL" placeholder="https://…"
+                  required value={linkUrl} onChange={e => setLinkUrl(e.target.value)} />
+                <button type="submit" className="secondary" disabled={!linkUrl.trim()}>Add</button>
+              </form>
+              {selectedLinks.length > 0 && <ul className="mini-list">
+                {selectedLinks.map(link => <li key={link.uid} className="mini-row" draggable
+                  onDragStart={() => setDragLinkUid(link.uid)}
+                  onDragOver={e => { if (dragLinkUid && dragLinkUid !== link.uid) e.preventDefault() }}
+                  onDrop={e => {
+                    e.preventDefault()
+                    if (dragLinkUid && dragLinkUid !== link.uid) {
+                      void run({ type: 'reorderBookmark', id: selected.id, uid: dragLinkUid, targetUid: link.uid })
+                    }
+                    setDragLinkUid(undefined)
+                  }}
+                  onDragEnd={() => setDragLinkUid(undefined)}>
+                  <button type="button" className="tab-main" title={link.url}
+                    onClick={() => run({ type: 'openTabUrl', url: link.url, windowId: state.windowId })}>
+                    <Favicon url={link.url} />
+                    <span className="grow"><span className="clip">{link.title}</span></span>
+                    <ExternalLink size={12} className="muted" />
+                  </button>
+                  <IconButton label={`Remove link ${link.title}`}
+                    onClick={() => run({ type: 'removeBookmark', id: selected.id, uid: link.uid })}>
+                    <X size={14} /></IconButton>
+                </li>)}
+              </ul>}
+            </section>
+            {selected.snapshots.length > 0 && <section className="detail-section">
+              <div className="detail-head"><h3><History size={14} /> Snapshots ({selected.snapshots.length})</h3></div>
+              <ul className="mini-list">
+                {selected.snapshots.map(snap => <li key={snap.capturedAt} className="mini-row snapshot-row">
+                  <div className="grow">
+                    <strong>{tabCount(snap.tabs.length)}</strong>
+                    <small>{formatTime(snap.capturedAt)}</small>
+                  </div>
+                  <IconButton label={`Restore snapshot from ${formatTime(snap.capturedAt)}`}
+                    onClick={() => run({ type: 'restoreSnapshot', id: selected.id, capturedAt: snap.capturedAt })}>
+                    <RotateCcw size={14} /></IconButton>
+                  <IconButton label={`Delete snapshot from ${formatTime(snap.capturedAt)}`}
+                    onClick={() => run({ type: 'deleteSnapshot', id: selected.id, capturedAt: snap.capturedAt })}>
+                    <Trash2 size={14} /></IconButton>
+                </li>)}
+              </ul>
+            </section>}
+            <div className="management">
+              {state.relinkable.has(selected.id) &&
+                <button className="text-button" title="Resume automatic saving for this matching window"
+                  onClick={() => run({ type: 'relink', id: selected.id, windowId: state.windowId })}>
+                  <Link2 size={15} /> Link this window
+                </button>}
+              {state.bindings.has(selected.id) &&
+                <button className="text-button" title="Stop saving changes and leave the window open"
+                  onClick={() => run({ type: 'unlink', id: selected.id })}>
+                  <Link2Off size={15} /> Unlink window
+                </button>}
+              {selected.archivedAt === null
+                ? <button className="text-button" title="Hide this workspace without deleting its tabs"
+                    onClick={() => run({ type: 'archive', id: selected.id })}>
+                    <Archive size={15} /> Archive
+                  </button>
+                : <button className="text-button" onClick={() => run({ type: 'unarchive', id: selected.id })}>
+                    <ArchiveRestore size={15} /> Unarchive
+                  </button>}
+              <button className="text-button danger" onClick={() => navigate({ page: 'delete', id: selected.id })}>
+                <Trash2 size={15} /> Delete workspace
+              </button>
+            </div>
+          </>}
         </div>}
         {page === 'delete' && selected && <div className="inner stack">
           <p>Delete <strong>{selected.name}</strong> and its saved tabs? Open tabs will stay open.
@@ -269,11 +398,23 @@ export function WorkspaceShell({ surface }: { surface: Surface }) {
               <Plus size={16} />New workspace</button>
             {destinations.length > 0 && <>
               <small>Moving opens the destination window. The tab leaves its current group.</small>
+              {destinations.some(item => !state.bindings.has(item.id)) && <label className="check-row">
+                <input type="checkbox" checked={closeAfterSave} onChange={e => setCloseAfterSave(e.target.checked)} />
+                <span>Close tab when saving to a closed workspace</span>
+              </label>}
               <ul className="destinations">
-                {destinations.map(item => <li key={item.id}><button className="row-main"
-                  onClick={() => run({ type: 'move', id: item.id, ...moving })}>
-                  <Mark item={item} /><span className="grow"><span className="clip">{item.name}</span>
-                    <small>{tabCount(item.tabs.length)}</small></span><ArrowRight size={16} /></button></li>)}
+                {destinations.map(item => {
+                  const isOpen = state.bindings.has(item.id)
+                  return <li key={item.id} className="dest-item">
+                    <button className="row-main" onClick={() => run({ type: 'move', id: item.id, ...moving })}>
+                      <Mark item={item} /><span className="grow"><span className="clip">{item.name}</span>
+                        <small>{tabCount(item.tabs.length)} · {isOpen ? 'Open' : 'Saved'}</small></span>
+                      <ArrowRight size={16} /></button>
+                    {!isOpen && <IconButton label={`Save to ${item.name} without opening`}
+                      onClick={() => run({ type: 'moveSaved', id: item.id, closeSource: closeAfterSave, ...moving })}>
+                      <BookmarkPlus size={16} /></IconButton>}
+                  </li>
+                })}
               </ul>
             </>}
           </>}

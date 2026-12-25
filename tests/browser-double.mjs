@@ -49,8 +49,15 @@ export function installBrowser() {
     { url: 'chrome://extensions' }, {url:'file:///private.txt'}, {url:'https://me:password@example.test/'},
   ])
   groups.set(9, { id: 9, windowId: 1, title: 'Semester 5', color: 'green', collapsed: false })
+  const alarms = new Map()
   const api = {
     storage: { local: storage('local'), session: storage('session'), sync: storage('sync'), onChanged: changed },
+    alarms: {
+      onAlarm: event(),
+      create: async (name, info) => { alarms.set(name, { name, ...info }) },
+      clear: async name => alarms.delete(name),
+      get: async name => alarms.get(name),
+    },
     runtime: {
       id: 'mock', getURL: path => 'https://extension.test/' + path.replace(/^\//,''),
       getManifest: () => ({ action: { default_popup: 'src/popup/index.html' } }),
@@ -63,7 +70,9 @@ export function installBrowser() {
       openOptionsPage: noop,
     },
     windows: {
-      onRemoved: event(), getAll: async () => structuredClone([...windows.values()]),
+      WINDOW_ID_NONE: -1,
+      onRemoved: event(), onFocusChanged: event(),
+      getAll: async () => structuredClone([...windows.values()]),
       getCurrent: async () => structuredClone(windows.get(1)), get: async id => structuredClone(windows.get(id)),
       create: async ({ url, tabId }) => {
         if (tabId === undefined) return structuredClone(makeWindow(++serial, url ? url.map(url => ({ url })) : [{}]))
@@ -77,7 +86,7 @@ export function installBrowser() {
     },
     tabs: {
       onCreated: event(), onUpdated: event(), onActivated: event(), onMoved: event(),
-      onRemoved: event(), onAttached: event(), onDetached: event(),
+      onRemoved: event(), onAttached: event(), onDetached: event(), onReplaced: event(),
       query: async ({windowId}) => structuredClone(windows.get(windowId)?.tabs ?? []),
       get: async id => structuredClone(find(id)), getCurrent: async () => ({id:0}),
       create: async ({windowId, ...data}) => {
@@ -96,13 +105,30 @@ export function installBrowser() {
       move: async (id, {windowId, index}) => {
         const t = find(id)
         const old = windows.get(t.windowId)
-        const dest = windows.get(windowId)
+        const dest = windowId === undefined ? old : windows.get(windowId)
         old.tabs = old.tabs.filter(x => x !== t)
-        Object.assign(t, { windowId, groupId: -1 })
+        Object.assign(t, { windowId: dest.id, ...(dest !== old ? { groupId: -1 } : {}) })
         dest.tabs.splice(index === -1 ? dest.tabs.length : index, 0, t)
-        api.tabs.onDetached.emit(id, {oldWindowId: old.id})
-        api.tabs.onAttached.emit(id, {newWindowId: windowId})
+        if (dest !== old) {
+          api.tabs.onDetached.emit(id, {oldWindowId: old.id})
+          api.tabs.onAttached.emit(id, {newWindowId: dest.id})
+        } else {
+          api.tabs.onMoved.emit(id, {windowId: dest.id})
+        }
         return t
+      },
+      remove: async ids => {
+        for (const id of Array.isArray(ids) ? ids : [ids]) {
+          const t = find(id)
+          const win = windows.get(t.windowId)
+          win.tabs = win.tabs.filter(x => x !== t)
+          const isWindowClosing = !win.tabs.length
+          api.tabs.onRemoved.emit(id, { windowId: win.id, isWindowClosing })
+          if (isWindowClosing) {
+            windows.delete(win.id)
+            api.windows.onRemoved.emit(win.id)
+          }
+        }
       },
       group: async ({tabIds,createProperties}) => {
         const id = ++serial
@@ -110,7 +136,14 @@ export function installBrowser() {
         for (const n of tabIds) find(n).groupId = id
         return id
       },
-      discard: async id => Object.assign(find(id), {discarded: true}),
+      discard: async id => {
+        const t = find(id)
+        const win = windows.get(t.windowId)
+        const next = { ...t, id: ++serial, discarded: true }
+        win.tabs = win.tabs.map(x => x === t ? next : x)
+        api.tabs.onReplaced.emit(next.id, id)
+        return structuredClone(next)
+      },
     },
     tabGroups: {
       query: async ({windowId}) => [...groups.values()].filter(g => g.windowId === windowId),
@@ -123,5 +156,5 @@ export function installBrowser() {
   }
   if (!globalThis.chrome) globalThis.chrome = {}
   Object.assign(globalThis.chrome, api)
-  return { api, windows, groups, badges, makeWindow }
+  return { api, windows, groups, badges, alarms, makeWindow }
 }
