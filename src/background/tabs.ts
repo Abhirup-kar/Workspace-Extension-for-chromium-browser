@@ -1,17 +1,7 @@
 import type {
   GroupUid, SavedTab, SavedTabGroup, TabLayout, TabUid, WindowBinding, Workspace,
 } from '../shared/types'
-
-// Apply the same allowlist on capture and restore. Skip Chrome UI, extension pages
-// (including our own options), files and URLs containing embedded credentials.
-function webUrl(url: string): boolean {
-  try {
-    const { protocol, username, password } = new URL(url)
-    return (protocol === 'https:' || protocol === 'http:') && !username && !password
-  } catch {
-    return false
-  }
-}
+import { webUrl } from '../shared/workspaces'
 
 export function newBinding(windowId: number, workspace: Workspace): WindowBinding {
   return {
@@ -28,8 +18,10 @@ export async function capture(binding: WindowBinding): Promise<{ layout: TabLayo
   // Never replace a saved layout with the empty result of querying a closed window.
   if (!nativeTabs.length) throw new Error('This window is no longer available.')
 
+  if (nativeTabs.some(t => t.incognito)) throw new Error('Private windows cannot be linked.')
   const tabs: SavedTab[] = []
   const tabGroups: SavedTabGroup[] = []
+  const groupById = new Map(groups.map(g => [g.id, g]))
   const tabUidsById: Record<number, TabUid> = {}
   const groupUidsById: Record<number, GroupUid> = {}
   let activeTabUid: TabUid | null = null
@@ -40,7 +32,7 @@ export async function capture(binding: WindowBinding): Promise<{ layout: TabLayo
     tabUidsById[tab.id] = uid
     if (tab.active) activeTabUid = uid
 
-    const group = groups.find((item) => item.id === tab.groupId)
+    const group = groupById.get(tab.groupId)
     if (group && !groupUidsById[group.id]) {
       const groupUid = binding.groupUidsById[group.id] ?? crypto.randomUUID() as GroupUid
       groupUidsById[group.id] = groupUid
@@ -62,11 +54,14 @@ export async function capture(binding: WindowBinding): Promise<{ layout: TabLayo
 export async function restore(workspace: Workspace): Promise<WindowBinding> {
   const { tabs, tabGroups, activeTabUid } = workspace
   if (tabs.some((tab) => !webUrl(tab.url))) throw new Error('This workspace contains an unsupported URL.')
-  const created = await chrome.windows.create(tabs.length ? { url: tabs.map((t) => t.url) } : {})
+  const created = await chrome.windows.create(tabs.length ? { url: tabs.map((t) => t.url), focused: true } : { focused: true })
   const windowId = created?.id
   if (windowId === undefined) throw new Error('Chrome could not open a new window.')
 
-  const nativeTabs = await chrome.tabs.query({ windowId })
+  const nativeTabs = created?.tabs ?? await chrome.tabs.query({ windowId })
+  if (tabs.length && nativeTabs.length !== tabs.length) {
+    throw new Error('The window changed while opening. Saved tabs are unchanged.')
+  }
   const tabUidsById: Record<number, TabUid> = {}
   const groupUidsById: Record<number, GroupUid> = {}
   let activeId: number | undefined
@@ -85,7 +80,7 @@ export async function restore(workspace: Workspace): Promise<WindowBinding> {
     const id = await chrome.tabs.group({ tabIds: [first, ...rest], createProperties: { windowId } })
     groupUidsById[id] = group.uid
     const { title, color, collapsed } = group
-    await chrome.tabGroups.update(id, { title, color, collapsed })
+    await chrome.tabGroups.update(id, { title, color, collapsed: collapsed && !tabs.some(t => t.groupId === group.uid && t.uid === activeTabUid) })
   }
   return { ...newBinding(windowId, workspace), tabUidsById, groupUidsById }
 }

@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { Check, PanelsTopLeft, SquarePlus } from 'lucide-react'
 import { WORKSPACE_COLORS, type Workspace } from '../shared/types'
-import type { Preferences, WorkspaceAction } from '../shared/workspaces'
+import { icons, tabCount, type Preferences, type TabSource, type WorkspaceAction } from '../shared/workspaces'
+import { Glyph, hue, Mark } from './Elements'
 
 const colors = ['indigo', 'violet', 'pink', 'red', 'orange', 'green', 'teal', 'sky'] as const
 
@@ -10,63 +11,81 @@ interface FormProps {
   windowId: number
   current: Workspace | undefined
   defaultMode: Preferences['windowMode']
+  count: number
+  src: TabSource | undefined
   submit: (action: WorkspaceAction) => void
   cancel: () => void
 }
 
-export function WorkspaceForm({ workspace, windowId, current, defaultMode, submit, cancel }: FormProps) {
+export function WorkspaceForm({ workspace, windowId, current, defaultMode, count, src, submit, cancel }: FormProps) {
   const [name, setName] = useState(workspace?.name ?? '')
   const [color, setColor] = useState(workspace?.color ?? WORKSPACE_COLORS.indigo)
+  const [icon, setIcon] = useState(workspace?.icon ?? 'folder')
   const [mode, setMode] = useState(defaultMode)
   const selectedMode = current ? 'dedicated' : mode
+  const choices = Object.entries(WORKSPACE_COLORS).filter(([key, value]) =>
+    colors.some(c => c === key) || (workspace && workspace.color === value))
 
   return (
-    <form className="grid gap-4" onSubmit={(event) => {
+    <form className="stack" onSubmit={event => {
       event.preventDefault()
       if (!name.trim()) return
+      if (src) return submit({ type: 'separate', src, name, color, icon })
       submit(workspace
-        ? { type: 'edit', id: workspace.id, name, color }
-        : { type: 'create', windowId, mode: selectedMode, name, color })
+        ? { type: 'edit', id: workspace.id, name, color, icon }
+        : { type: 'create', windowId, mode: selectedMode, name, color, icon })
     }}>
       <label>
         <span className="field-label">Workspace name</span>
-        <input type="text" autoFocus placeholder="e.g. Design project" value={name} maxLength={64}
-          required onChange={(event) => setName(event.target.value)} />
+        <span className="name-field"><Mark item={{ color, icon }} />
+          <input type="text" autoFocus placeholder="e.g. Research" value={name} maxLength={64}
+            required onChange={event => setName(event.target.value)} /></span>
       </label>
+      <fieldset style={hue(color)}>
+        <legend className="field-label">Icon</legend>
+        <div className="picker">
+          {icons.map(key => <label key={key} className="symbol" title={key}>
+            <input type="radio" name="icon" aria-label={key}
+              checked={icon === key} onChange={() => setIcon(key)} />
+            <Glyph name={key} size={17} />
+          </label>)}
+        </div>
+      </fieldset>
       <fieldset>
         <legend className="field-label">Color</legend>
-        <div className="flex flex-wrap gap-2.5 px-0.5 py-0.5">
-          {colors.map((key) => (
-            <label key={key} className="swatch" title={key} style={{ backgroundColor: WORKSPACE_COLORS[key] }}>
-              <input className="sr-only" type="radio" name="color" aria-label={key}
-                checked={color === WORKSPACE_COLORS[key]} onChange={() => setColor(WORKSPACE_COLORS[key])} />
-              {color === WORKSPACE_COLORS[key] && <Check size={16} strokeWidth={3} />}
+        <div className="picker">
+          {choices.map(([key, value]) => (
+            <label key={key} className="swatch" title={key} style={hue(value)}>
+              <input type="radio" name="color" aria-label={key}
+                checked={color === value} onChange={() => setColor(value)} />
+              {color === value && <Check size={15} strokeWidth={3} />}
             </label>
           ))}
         </div>
       </fieldset>
-      {!workspace && (
-        <fieldset className="grid gap-2">
-          <legend className="field-label">Start with</legend>
-          <label className="window-choice">
-            <PanelsTopLeft size={19} />
-            <span className="min-w-0 flex-1">This window
-              <small>{current ? `Already linked to ${current.name}` : 'Automatically save this window’s web tabs.'}</small>
-            </span>
-            <input type="radio" name="mode" disabled={!!current}
-              checked={selectedMode === 'current'} onChange={() => setMode('current')} />
-          </label>
-          <label className="window-choice">
-            <SquarePlus size={19} />
-            <span className="flex-1">New window<small>Start fresh and save tabs as you go.</small></span>
-            <input type="radio" name="mode" checked={selectedMode === 'dedicated'} onChange={() => setMode('dedicated')} />
-          </label>
-        </fieldset>
-      )}
+      {src && <p className="move-source">Move this tab into a new window
+        <strong title={src.url} className="clip">{src.title}</strong></p>}
+      {!src && !workspace && <fieldset>
+        <legend className="field-label">Start with</legend>
+        <label className="window-choice">
+          <PanelsTopLeft size={18} />
+          <span className="grow">This window
+            <small>{current ? `Already linked to ${current.name}` :
+              count ? `Save ${tabCount(count)} and follow changes.` : 'Save web tabs as you browse.'}</small>
+          </span>
+          <input type="radio" name="mode" disabled={!!current}
+            checked={selectedMode === 'current'} onChange={() => setMode('current')} />
+        </label>
+        <label className="window-choice">
+          <SquarePlus size={18} />
+          <span className="grow">New window<small>Start with a blank window.</small></span>
+          <input type="radio" name="mode" checked={selectedMode === 'dedicated'} onChange={() => setMode('dedicated')} />
+        </label>
+      </fieldset>}
       <div className="actions">
         <button type="button" className="secondary" onClick={cancel}>Cancel</button>
-        <button type="submit" className="primary flex-1" disabled={!name.trim()}>
-          {workspace ? 'Save changes' : 'Create workspace'}
+        <button type="submit" className="primary grow" disabled={!name.trim()}>
+          {src ? 'Create & move tab' : workspace ? 'Save changes' : 'Create workspace'}
         </button>
       </div>
     </form>

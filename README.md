@@ -1,129 +1,75 @@
-# Workspaces
+# Workspaces 1.0.0
 
-Use the toolbar popup or the Workspaces side panel to organize web tabs into named, color-coded workspaces. Workspaces live in this Chrome profile. No account or server is required.
+A local workspace switcher for Chromium desktop. This is a modified build of [Abhirup-kar/Workspace-Extension-for-chromium-browser](https://github.com/Abhirup-kar/Workspace-Extension-for-chromium-browser) at commit `0c6de52bafcd2ed29289a1b294aed1c4c565059e`. It retains the Manifest V3, React and TypeScript project, storage keys, original toolbar artwork and dedicated-window model.
 
-## Create and manage workspaces
+## Install or update
 
-1. Open **Workspaces** and select **Create workspace**. Enter a name and choose a color.
-2. Choose **This window** to save its web tabs or **New window** to start fresh. Each window can belong to one workspace. If this window is already linked, the new workspace starts in another window.
-3. Select **Create workspace**. Changes to web tabs, pinned tabs and tab groups save automatically while the window is linked. Chrome pages, extension pages, local files and URLs with embedded credentials are excluded.
-4. Select a workspace to focus its open window or reopen its saved tabs in a new window. After restarting Chrome or reloading the extension, reopen the workspace from the list to resume saving.
-5. Use **…** beside a workspace to change its name or color, unlink its window, or delete it. Unlinking stops automatic saves. Deleting removes the saved workspace after confirmation. Both leave open tabs alone.
+If you have the install ZIP, extract it into a permanent folder. In Chrome, go to `chrome://extensions`, enable **Developer mode**, select **Load unpacked**, and choose the extracted folder containing `manifest.json`. Pin Workspaces from the extensions menu. The package includes its JavaScript, CSS, icons and font. It runs without a development server.
 
-Open **Options** from the popup, side panel or Chrome’s extension menu. Choose the default window for creation, list order and appearance. Preferences save automatically.
-
-## Load the extension
-
-Use Node.js 24 and npm. A fresh checkout needs the following commands.
+For the source ZIP, use Node.js 24 and npm. Run these commands from the folder containing `package.json`.
 
 ```sh
 npm ci
 npm run build
 ```
 
-Open `chrome://extensions`, enable **Developer mode**, select **Load unpacked**, and choose **dist/**. If you already loaded this folder, click **Reload** on the extension card after rebuilding. Pin **Workspaces** for quick access to the popup.
+Load **dist/**. The root manifest points to uncompiled source files. Vite + CRXJS generate the loadable manifest. For local development run `npm run dev` and load **dist-dev/** in a test profile while Vite is running.
 
-The root [manifest.json](./manifest.json) points at source files. CRXJS rewrites those paths in `dist/manifest.json`. Load the generated directory.
+**Updating the original unpacked extension** — stay in the same profile. Keep the existing installation, back up its files, replace its built files under the same path and click **Reload** on the extension card. Verify the ID stays the same. A folder backup contains the software only. Workspace data belongs to the browser profile and extension ID. Uninstalling can erase that data. A separately installed build cannot read another extension's storage.
 
-For development, run `npm run dev` and load **dist-dev/** while Vite is running on localhost port 5173. Use a separate test profile to avoid shortcut conflicts with the production build. CRXJS adds development resources to this directory. Only distribute **dist/**.
+## Daily use
 
-## Project structure
+1. Select **Create workspace**. Give it a name, icon and color. **This window** follows the web tabs already open. **New window** starts blank. One workspace owns each linked window.
+2. Select a name to focus an existing window or reopen its web tabs. The chevron shows individual tabs. A search covers names, URLs, titles and tab group names. Selecting a result in a closed workspace restores its layout and focuses that tab.
+3. Select the move icon on a live tab, use the page context menu, or open the move shortcut. Choose an existing destination or **New workspace**. Moving a live tab transfers it to the destination window and takes it out of its source group. Moving the only tab leaves a blank source window.
+4. Select **…** to rename, recolor, change the icon or star a favorite. The current workspace is first, followed by favorites, then the remaining workspaces in your preferred order. The toolbar badge uses the first two characters of the workspace name.
+5. **Unlink window** stops saving and keeps the window open. **Delete workspace** asks for confirmation and leaves the tabs open. The last deletion can be undone in **Options** until the next deletion or the end of the browser session.
+6. **Free memory** asks the browser to discard eligible loaded background tabs. Save unfinished work first. Active, pinned, audible, loading and non-discardable tabs are skipped. Selecting a sleeping tab reloads it. The browser can decline a discard.
+7. **Options → Backups & shortcuts** opens the full settings page. Export to a private JSON file. Import creates new entries and appends numbers to duplicate names. It opens no pages. Imports are limited to 8 MiB and 1,000 workspaces, subject to available local storage.
 
-npm creates `node_modules/` and Vite generates the two output directories.
+## Shortcuts
 
-```text
-.
-├── .gitignore
-├── README.md
-├── manifest.json
-├── package.json
-├── package-lock.json
-├── tsconfig.json
-├── vite.config.ts
-├── public/
-│   └── icons/
-│       ├── 16.png
-│       ├── 32.png
-│       ├── 48.png
-│       └── 128.png
-├── src/
-│   ├── background/
-│   │   ├── background.ts
-│   │   ├── commands.ts
-│   │   └── tabs.ts
-│   ├── options/
-│   │   ├── index.html
-│   │   └── main.tsx
-│   ├── popup/
-│   │   ├── index.html
-│   │   └── main.tsx
-│   ├── shared/
-│   │   ├── types.ts
-│   │   └── workspaces.ts
-│   ├── sidepanel/
-│   │   ├── index.html
-│   │   └── main.tsx
-│   └── ui/
-│       ├── Options.tsx
-│       ├── WorkspaceForm.tsx
-│       ├── WorkspaceShell.tsx
-│       └── styles.css
-└── tests/
-    ├── browser.test.mjs
-    └── build.test.mjs
-```
-
-### Planned modules
-
-Future work can extend the local workspace manager with these modules.
-
-| Phase | Paths | Responsibility |
+| Action | Windows / Linux | macOS |
 | --- | --- | --- |
-| 2 | `src/background/{locks,recovery}.ts` | Reconcile restored windows on browser startup and recover interrupted operations. |
-| 2 | `src/shared/{messages,urls}.ts` | Validate extension messages and classify URLs before capture or restoration. |
-| 3 | `src/popup/Popup.tsx`, `src/sidepanel/SidePanel.tsx`, `src/ui/components/` | Add search and per-tab controls. |
-| 3 | `src/background/badges.ts` | Update tab badges for each workspace window. |
-| 4 | `src/background/{bookmarks,menus,suspension,history,backup}.ts` | Mirror bookmarks, transfer tabs, discard inactive tabs, and handle recovery and imports. |
-| 4 | `src/content/bookmarks-bar.tsx` | Show the optional bookmarks bar on sites the user permits. |
-| 5 | `src/sync/{SyncProvider,local,supabase,operations,presence}.ts`, `supabase/migrations/` | Add opt-in collaboration, access control, presence, and reconciliation. |
+| Switch or search | Ctrl + Shift + K | Command + Shift + K |
+| Create | Alt + Shift + K | Option + Shift + K |
+| Move current tab | Alt + Shift + M | Option + Shift + M |
+| Side panel | Alt + Shift + S | Option + Shift + S |
 
-## Data boundaries
+Use `chrome://extensions/shortcuts` to set unassigned shortcuts. In the switcher, press **/** to search, **↑** or **↓** to select a result and **Enter** to open it. **Esc** clears the search or goes back when the browser passes the key through.
 
-[types.ts](./src/shared/types.ts) defines the contracts. The background worker serializes writes from UI requests and browser events. [MV3 workers can stop between events](https://developer.chrome.com/docs/extensions/develop/concepts/service-workers/lifecycle), so the design keeps state in [Chrome storage](https://developer.chrome.com/docs/extensions/reference/api/storage).
+## Saving and recovery
 
-| Storage area | Record | Lifetime and contents |
-| --- | --- | --- |
-| `local` | `WorkspaceRecord` | A versioned record per workspace with tab and group IDs, URLs, titles, pins, active tab and a startup recovery hint. |
-| `session` | `WindowBinding` | Live window, tab and group IDs for the current browser session. |
-| `sync` | `WorkspaceSettings` | Preferences including default window, list order and theme. Tab data stays local. |
+- The service worker queues changes and coalesces tab updates. Closing a window retains its last saved layout. Restoring reopens HTTP and HTTPS addresses with pin state, order, native groups and active web tab. Layouts save web addresses. Page contents, scroll positions, cookies, form data and navigation history are excluded. Save work before closing a window.
+- On startup and when the switcher opens, a previously open workspace can reconnect to a unique matching normal window. The ordered eligible URLs and pin states must match in both directions. Browser window IDs are only used for live session bindings. Empty or ambiguous layouts stay disconnected. If automatic recovery misses a restored window, open **… → Link this window** in an unlinked window with the same ordered web tabs and pins. Otherwise select the workspace to reopen it separately.
+- Workspaces share the browser profile and sign-ins. The extension has no separate account, team collaboration, cloud workspace sync or account isolation. The popup and side panel run within extension UI. The native browser tab strip stays unchanged.
+- Target is Chromium 116 or later. When programmatic popups are unavailable, shortcuts fall back to a tab. When closing a panel programmatically is unavailable, use the browser's close button. Chromium derivatives can differ in side panel support and keyboard reservations.
 
-- **Window identity.** Dedicated windows separate sets of tabs inside one browser profile and share that profile’s sign-in state. A restored window must match a saved URL fingerprint unambiguously before rebinding. Never guess from a recycled numeric ID.
-- **Future recovery.** If adding persistent leases, serialize changes per window. Write the session lease before programmatic tab operations, reconcile the final layout once, and release only the matching token. A restarted worker must check for expired leases. Storage reads and writes alone do not provide mutual exclusion.
-- **Privacy.** The future sender must construct a fresh `SharedContent` payload from allowed fields. TypeScript types alone cannot strip extra properties. Validate inbound data, reject unsafe URLs, and keep history, credentials, local storage, form contents, favicons, and native IDs off the wire. Collaborators see shared URLs and titles, which can themselves contain sensitive information.
+## Data and permissions
 
-## Browser support and commands
+Tab data stays in `chrome.storage.local` under the original version 1 workspace keys. Current window mappings and the last deleted workspace use session storage. Appearance, order and default creation mode use browser preference sync. The extension skips private browsing, local files, internal pages, extension pages and URLs with embedded user names or passwords. Page titles, query strings and fragments can still contain personal information. Keep backup files private.
 
-The manifest targets Chromium 116+ for [opening the side panel from a user gesture](https://developer.chrome.com/docs/extensions/reference/api/sidePanel#method-open). Native closing arrived in [Chrome 141](https://developer.chrome.com/docs/extensions/reference/api/sidePanel#method-close). Phase 3 should check available methods at runtime and let the user close the panel manually where needed. Brave, Arc, and Edge still need individual compatibility checks.
+| Permission | Purpose |
+| --- | --- |
+| tabs | Read web addresses and titles, switch tabs and move them between windows |
+| tabGroups | Capture and restore native groups |
+| storage | Save local workspaces, session bindings and preferences |
+| sidePanel | Keep the switcher open beside a page |
+| contextMenus | Offer a move command on web pages |
+| favicon | Render site icons using the browser's favicon endpoint |
 
-The production manifest requests seven extension permissions and no host access. Incognito access is disabled. The [Windows API](https://developer.chrome.com/docs/extensions/reference/api/windows#permissions) uses `tabs` for URL and title access. There is no separate `windows` permission. Future page injection and Supabase access should request only the required origins when enabled.
+The production manifest has no host permissions, injected content scripts, or access to bookmarks. The build includes Inter and open-source dependencies. See the notices in **public/** or the extracted extension.
 
-| Command | Windows and Linux | macOS |
-| --- | --- | --- |
-| Switch workspaces | Ctrl+Shift+K | Cmd+Shift+K |
-| Create from this window | Alt+Shift+K | Option+Shift+K |
-| Move current tab (planned) | Alt+Shift+M | Option+Shift+M |
-| Toggle side panel (planned) | Alt+Shift+S | Option+Shift+S |
-
-These are [suggested shortcuts](https://developer.chrome.com/docs/extensions/reference/api/commands). If another extension or the browser reserves one, check `chrome://extensions/shortcuts`.
-
-## Verification
+## Tests
 
 ```sh
 npm test
-npx playwright install chromium --no-shell
+npx playwright install chromium
+npm run test:surfaces
 npm run test:browser
 ```
 
-The first command type-checks, builds, and checks the production manifest, commands, icons, and bundled assets. The browser test uses Playwright’s Chromium with a temporary profile, takes it offline, checks the native popup and panel, exercises workspace creation and restoration, and verifies that preferences persist across views. The browser download is a one-time setup for this test.
-
-Two development dependencies deserve attention during upgrades. The scoped npm override for CRXJS uses `node-html-parser` 9 to pull in the patched `css-what` dependency. The serve-only transform in [vite.config.ts](./vite.config.ts) handles a CRXJS 3.0.0 URL conversion that failed in Chromium 160. After upgrading CRXJS, retest all three pages by editing `WorkspaceShell.tsx` with Vite running and checking that the edit appears without reloading.
+- **npm test** checks types, builds production assets, checks the manifest, icons and commands, then runs the bundled service worker against in-memory Chrome APIs.
+- **test:surfaces** renders production views in headless Chromium. It routes local assets inside Playwright and provides the same simulated Chrome APIs. It covers keyboard search, moving, pin and group presentation, narrow panels, lists, themes, undo, backups and invalid files. Set HEADLESS_SHELL to use an existing standalone headless shell.
+- **test:browser** requires full Chromium with extension support and a temporary persistent profile. It exercises real native surfaces and window APIs. It is separate from the simulated tests.
+- To smoke-test after installing, create a workspace in a temporary profile with two web tabs. Pin one, group the other, close the window, reopen it and check both. Move a tab into another workspace, test the panel shortcut, then export and re-import a backup.
